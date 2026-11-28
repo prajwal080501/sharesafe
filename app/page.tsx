@@ -9,6 +9,9 @@ import {
 import TextRedactor from "./TextRedactor";
 import ScreenshotRedactor from "./ScreenshotRedactor";
 import { OnlineBadge, Where } from "./ui";
+import HistoryDialog from "./HistoryDialog";
+import SettingsDialog from "./SettingsDialog";
+import Onboarding from "./Onboarding";
 
 const HOW = [
   { at: "device", title: "Scan on device", body: "Regex and Gemini Nano find emails, keys, tokens, IPs and names in a log or a screenshot. Nothing is uploaded." },
@@ -38,7 +41,7 @@ function HowItWorks() {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm"><Info /> How it works</Button>
+        <Button variant="ghost" size="sm" aria-label="How it works"><Info /><span className="hidden sm:inline">How it works</span></Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
@@ -82,9 +85,11 @@ export default function Home() {
           <Logo />
           <span className="font-semibold tracking-tight">ShareSafe</span>
           <span className="hidden md:inline text-sm text-muted-foreground ml-2">Share the bug, not the secrets.</span>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-1">
             <HowItWorks />
-            <OnlineBadge />
+            <HistoryDialog />
+            <SettingsDialog />
+            <span className="ml-1"><OnlineBadge /></span>
           </div>
         </div>
       </header>
@@ -178,6 +183,8 @@ export default function Home() {
           <Button onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>Back to the tool</Button>
         </section>
       </main>
+
+      <Onboarding />
 
       <footer className="border-t py-4 text-center text-xs text-muted-foreground">
         On-device scanning with Gemini Nano · cloud writing with Gemini · via Firebase AI Logic

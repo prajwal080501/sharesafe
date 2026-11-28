@@ -23,6 +23,13 @@ Built for the Firebase Hybrid AI Hackathon with **Firebase AI Logic hybrid infer
 - The privacy meter counts the secrets that were masked and then **checks the exact payload sent to the cloud** for any of them.
 - **Works offline.** Scanning text and screenshots needs no network. The OCR engine and language data are served from the app itself, not a CDN. Only the cloud-writing step needs a connection.
 
+### Built for real teams
+
+- **Your own rules.** In Settings, add words your team never wants shared, like company or customer names, internal domains and project codenames, or `/regex/` patterns. They run on the device alongside the built-in rules.
+- **Send to Slack.** Paste a channel's Incoming Webhook URL in Settings, and the redacted issue posts straight to the channel. Webhooks reject browser requests, so a small forwarding route ([`app/api/slack/route.ts`](app/api/slack/route.ts)) passes the message on. It accepts only `hooks.slack.com` URLs and stores or logs nothing.
+- **History.** Your last 8 redacted reports are kept in this browser to reopen or resend. Raw text is never stored.
+- **Clear unhappy paths.** A first-visit explainer covers where data goes. There are clear messages for Nano unavailable (regex only), offline, cloud failures such as App Check or quota errors, and "no secrets found".
+
 ## How ShareSafe uses Firebase AI Logic hybrid inference
 
 ShareSafe uses both sides of hybrid inference, and decides which side each step runs on based on the privacy boundary:

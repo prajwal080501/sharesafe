@@ -1,7 +1,7 @@
 "use client";
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import { Cloud, Copy, Cpu } from "lucide-react";
+import { Cloud, Copy, Cpu, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -22,6 +22,7 @@ const SOURCE_STYLE: Record<string, string> = {
   nano: "bg-violet-500/15 text-violet-300",
   regex: "bg-zinc-700/60 text-zinc-300",
   manual: "bg-amber-500/15 text-amber-300",
+  custom: "bg-sky-500/15 text-sky-300",
 };
 export function Source({ by }: { by: string }) {
   return <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${SOURCE_STYLE[by] ?? SOURCE_STYLE.regex}`}>{by}</span>;
@@ -35,6 +36,29 @@ export function Ran({ src }: { src: string }) {
     <span className="text-xs font-mono text-muted-foreground animate-in fade-in duration-300">
       ran: <span className={src === "in_cloud" ? "text-sky-300" : "text-emerald-300"}>{label}</span>
     </span>
+  );
+}
+
+export function Notice({ children, tone = "warn" }: { children: React.ReactNode; tone?: "warn" | "error" }) {
+  return (
+    <div className={cn(
+      "flex gap-2 rounded-lg border p-2.5 text-xs animate-in fade-in duration-300",
+      tone === "warn" ? "border-amber-500/20 bg-amber-500/10 text-amber-200" : "border-red-500/25 bg-red-500/10 text-red-200",
+    )}>
+      <TriangleAlert className="size-4 shrink-0" />
+      <div>{children}</div>
+    </div>
+  );
+}
+
+// Shown when the scan fell back to regex only.
+export function NanoNotice({ src }: { src: string }) {
+  if (!src.startsWith("regex only")) return null;
+  return (
+    <Notice>
+      Gemini Nano isn&apos;t available in this browser, so only pattern rules ran. Names and passwords written in plain
+      prose may be missed: review carefully. For full protection, use Chrome with built-in AI (Gemini Nano) enabled.
+    </Notice>
   );
 }
 

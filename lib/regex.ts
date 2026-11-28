@@ -1,4 +1,4 @@
-export type Finding = { type: string; value: string; reason: string; by: "regex" | "nano" };
+export type Finding = { type: string; value: string; reason: string; by: "regex" | "nano" | "custom" };
 const RULES: [string, RegExp][] = [
   ["EMAIL", /[\w.+-]+@[\w-]+\.[\w.]+/g],
   ["IP", /\b(?:\d{1,3}\.){3}\d{1,3}\b/g],
@@ -12,15 +12,29 @@ const RULES: [string, RegExp][] = [
   // so plain prose like "user not found" isn't flagged.
   ["USERNAME", /\b(?:user(?:name)?|login)(?:\s*[=:]\s*([\w.-]{2,})|\s+([A-Za-z]*[_.\d][\w.-]*))/gi],
 ];
-export function regexScan(text: string): Finding[] {
-  return RULES.flatMap(([type, re]) =>
-    [...text.matchAll(re)].map((m) => ({
-      type,
-      value: m.slice(1).find(Boolean) ?? m[0],
-      reason: "pattern match",
-      by: "regex" as const,
-    }))
-  );
+// Team-specific rules from Settings, one per line: a plain word or phrase (whole word,
+// case-insensitive), or /regex/flags. Invalid lines are reported, not thrown.
+export function parseCustomRules(src: string): { rules: RegExp[]; invalid: string[] } {
+  const rules: RegExp[] = [];
+  const invalid: string[] = [];
+  for (const line of src.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    const m = line.match(/^\/(.+)\/([a-z]*)$/);
+    try {
+      if (m) rules.push(new RegExp(m[1], m[2].includes("g") ? m[2] : m[2] + "g"));
+      else rules.push(new RegExp(`(?<!\\w)${line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`, "gi"));
+    } catch {
+      invalid.push(line);
+    }
+  }
+  return { rules, invalid };
+}
+
+export function regexScan(text: string, custom: RegExp[] = []): Finding[] {
+  const hits = (re: RegExp) => [...text.matchAll(re)].map((m) => m.slice(1).find(Boolean) ?? m[0]);
+  return [
+    ...RULES.flatMap(([type, re]) => hits(re).map((value) => ({ type, value, reason: "pattern match", by: "regex" as const }))),
+    ...custom.flatMap((re) => hits(re).map((value) => ({ type: "CUSTOM", value, reason: "your rule", by: "custom" as const }))),
+  ].filter((f) => f.value.trim().length > 0); // an empty match would wipe the whole text on redaction
 }
 export function merge(a: Finding[], b: Finding[]): Finding[] {
   const key = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");

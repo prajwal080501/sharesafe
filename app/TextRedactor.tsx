@@ -1,18 +1,19 @@
 "use client";
 import { useState } from "react";
-import { ArrowUpRight, FileText, Loader2, ScanSearch, ShieldCheck, Sparkles } from "lucide-react";
+import { CircleCheck, FileText, Loader2, ScanSearch, ShieldCheck, Sparkles } from "lucide-react";
 import { writer } from "@/lib/firebase";
 import { scanText } from "@/lib/scan";
 import type { Finding } from "@/lib/regex";
-import { toMarkdown, toSlack, type Issue } from "@/lib/format";
+import type { Issue } from "@/lib/format";
+import { addToHistory } from "@/lib/storage";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { Where, Source, Ran, Meter, CopyButton, bytes, useOnline } from "./ui";
+import { Where, Source, Ran, Meter, CopyButton, Notice, NanoNotice, bytes, useOnline } from "./ui";
+import ShareActions from "./ShareActions";
 
 const SAMPLE = `2026-11-28 10:42:03 ERROR [checkout-service] Payment failed for user rahul.sharma@example.com
 2026-11-28 10:42:03 DEBUG Connecting to db host 192.168.1.42:5432 as admin
@@ -27,6 +28,14 @@ Keep placeholders like [EMAIL] exactly as they are.
 
 `;
 
+// Plain-language versions of the errors people actually hit.
+function friendlyCloudError(msg: string) {
+  if (/app.?check/i.test(msg)) return "App Check rejected this browser. On localhost, register the debug token printed in the console under Firebase → App Check.";
+  if (/quota|429|exhausted/i.test(msg)) return "The cloud model is over its quota right now. Wait a minute and try again.";
+  if (/failed to fetch|network|offline/i.test(msg)) return "Couldn't reach the cloud. Check your connection and try again.";
+  return msg;
+}
+
 export default function TextRedactor() {
   const online = useOnline();
   const [text, setText] = useState(SAMPLE);
@@ -37,9 +46,9 @@ export default function TextRedactor() {
   const [issue, setIssue] = useState<Issue | null>(null);
   const [cloudSrc, setCloudSrc] = useState("");
   const [sent, setSent] = useState<string | null>(null); // exact payload that went to the cloud
-  const [repo, setRepo] = useState("");
   const [busy, setBusy] = useState<"" | "scan" | "write">("");
   const [err, setErr] = useState("");
+  const [cloudErr, setCloudErr] = useState("");
   const [dialog, setDialog] = useState<"" | "consent" | "issue">("");
 
   function redacted() {
@@ -75,7 +84,7 @@ export default function TextRedactor() {
 
   async function writeIssue() {
     setBusy("write");
-    setErr("");
+    setCloudErr("");
     try {
       // The only thing that ever leaves the device: redacted(), never `text`.
       const payload = PROMPT + redacted();
@@ -83,10 +92,14 @@ export default function TextRedactor() {
       setSent(payload);
       setCloudSrc(String(r.response.inferenceSource));
       // responseSchema on the writer returns plain JSON; fence-stripping is just a safety net
-      setIssue(JSON.parse(r.response.text().replace(/```json|```/g, "").trim()));
+      const result: Issue = JSON.parse(r.response.text().replace(/```json|```/g, "").trim());
+      if (!result?.title || !result?.body) throw new Error("The model returned an incomplete issue.");
+      setIssue(result);
+      addToHistory(result, redacted()); // redacted text only, never the raw log
       setDialog("issue");
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      setCloudErr(friendlyCloudError(msg));
     } finally {
       setBusy("");
     }
@@ -101,13 +114,6 @@ export default function TextRedactor() {
     reader.readAsText(file);
   }
 
-  const repoOk = /^[\w.-]+\/[\w.-]+$/.test(repo.trim());
-  function githubUrl() {
-    if (!issue) return "";
-    const q = new URLSearchParams({ title: issue.title, body: issue.body });
-    if (issue.labels?.length) q.set("labels", issue.labels.join(","));
-    return `https://github.com/${repo.trim()}/issues/new?${q}`;
-  }
 
   const total = out?.length ?? 0;
   const maskedCount = out?.filter((_, i) => masked[i]).length ?? 0;
@@ -138,7 +144,7 @@ export default function TextRedactor() {
                 {busy === "scan" ? "Scanning on device…" : "Scan on device"}
               </Button>
               <Ran src={src} />
-              {!src && <span className="text-xs text-muted-foreground">Paste a log or drop a .log / .txt file</span>}
+              {!src && !busy && <span className="text-xs text-muted-foreground">Paste a log or drop a .log / .txt file</span>}
             </div>
           </div>
         </section>
@@ -160,8 +166,15 @@ export default function TextRedactor() {
             </div>
           ) : (
             <div className="p-4 flex-1 flex flex-col gap-3 animate-in fade-in duration-300">
+              <NanoNotice src={src} />
               {total === 0 ? (
-                <p className="text-sm text-muted-foreground">Nothing sensitive found.</p>
+                <div className="flex gap-2 items-start rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm">
+                  <CircleCheck className="size-4 text-emerald-300 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-emerald-200">No secrets found</p>
+                    <p className="text-xs text-muted-foreground">Nothing matched the built-in rules{src.startsWith("regex") ? "" : ", Gemini Nano"} or your own rules. Give it a quick read before sharing.</p>
+                  </div>
+                </div>
               ) : (
                 <ul className="space-y-0.5 max-h-48 overflow-auto -mx-1 pr-1">
                   {out.map((f, i) => (
@@ -195,7 +208,7 @@ export default function TextRedactor() {
       {err && <p className="text-sm text-destructive">Something went wrong: {err}</p>}
 
       {/* Consent: shows the exact payload before anything goes to the cloud */}
-      <Dialog open={dialog === "consent"} onOpenChange={(o) => !busy && setDialog(o ? "consent" : "")}>
+      <Dialog open={dialog === "consent"} onOpenChange={(o) => { if (!busy) { setDialog(o ? "consent" : ""); setCloudErr(""); } }}>
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <div className="flex items-center gap-2"><DialogTitle>Send to the cloud?</DialogTitle><Where at="cloud" /></div>
@@ -213,12 +226,17 @@ export default function TextRedactor() {
             <Checkbox className="mt-0.5" checked={consent} onCheckedChange={(v) => setConsent(v === true)} />
             <span>I&apos;ve reviewed this. Send only this redacted text to the cloud.</span>
           </label>
-          {!online && <p className="text-xs text-amber-300">You&apos;re offline. Reconnect to use the cloud step.</p>}
+          {!online && <Notice>You&apos;re offline. Scanning still works, but writing the issue needs a connection.</Notice>}
+          {cloudErr && (
+            <Notice tone="error">
+              <span className="font-medium">Couldn&apos;t write the issue.</span> {cloudErr} Your original log never left this device.
+            </Notice>
+          )}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setDialog("")} disabled={!!busy}>Cancel</Button>
             <Button className="bg-sky-500 hover:bg-sky-400 text-zinc-950" onClick={writeIssue} disabled={!consent || !!busy || !online}>
               {busy === "write" ? <Loader2 className="animate-spin" /> : <Sparkles />}
-              {busy === "write" ? "Writing…" : "Send & write issue"}
+              {busy === "write" ? "Writing…" : cloudErr ? "Try again" : "Send & write issue"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -246,22 +264,7 @@ export default function TextRedactor() {
                   {bytes(sent)} bytes sent, containing <span className={leaksIn(sent) === 0 ? "text-emerald-300" : "text-amber-300"}>{leaksIn(sent)} hidden secrets</span>.
                 </p>
               )}
-              <div className="space-y-2 border-t pt-4">
-                <div className="flex gap-2">
-                  <Input className="font-mono" placeholder="owner/repo" value={repo} onChange={(e) => setRepo(e.target.value)} />
-                  <Button asChild={repoOk} disabled={!repoOk}>
-                    {repoOk ? (
-                      <a href={githubUrl()} target="_blank" rel="noopener noreferrer">Open in GitHub <ArrowUpRight /></a>
-                    ) : (
-                      <span>Open in GitHub <ArrowUpRight className="inline size-4" /></span>
-                    )}
-                  </Button>
-                </div>
-                <div className="flex gap-2 flex-wrap">
-                  <CopyButton label="Copy for Slack" done="Copied: paste it into Slack" get={() => toSlack(issue)} />
-                  <CopyButton label="Copy Markdown" done="Markdown copied" get={() => toMarkdown(issue)} />
-                </div>
-              </div>
+              <ShareActions issue={issue} />
             </>
           )}
         </DialogContent>

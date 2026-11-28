@@ -2,15 +2,15 @@
 import { useEffect, useRef, useState } from "react";
 import { scanText } from "@/lib/scan";
 import type { Finding } from "@/lib/regex";
-import { Download, ImageIcon, Loader2, ScanSearch, ShieldCheck, TriangleAlert, Upload } from "lucide-react";
+import { CircleCheck, Download, ImageIcon, Loader2, ScanSearch, ShieldCheck, TriangleAlert, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Where, Source, Ran, Meter, CopyButton } from "./ui";
+import { Where, Source, Ran, Meter, CopyButton, NanoNotice } from "./ui";
 
 // Box coords are [ymin, xmin, ymax, xmax] normalized to 0-1000.
 type Coords = [number, number, number, number];
-type Box = { type: string; value: string; box: Coords; by: "regex" | "nano" | "manual" };
+type Box = { type: string; value: string; box: Coords; by: "regex" | "nano" | "custom" | "manual" };
 type OcrLine = { text: string; words: { text: string; box: Coords }[] };
 
 function clampBox(b: number[]): Coords {
@@ -98,6 +98,7 @@ export default function ScreenshotRedactor({ active = true }: { active?: boolean
   const [missed, setMissed] = useState<Finding[]>([]);
   const [status, setStatus] = useState("");
   const [src, setSrc] = useState("");
+  const [scanned, setScanned] = useState<"" | "done" | "notext">("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
@@ -141,6 +142,7 @@ export default function ScreenshotRedactor({ active = true }: { active?: boolean
       setMissed([]);
       setStatus("");
       setSrc("");
+      setScanned("");
       setErr("");
     };
     i.src = url;
@@ -172,6 +174,13 @@ export default function ScreenshotRedactor({ active = true }: { active?: boolean
         })),
       }));
       const text = lines.map((l) => l.text).join("\n");
+      if (!text.trim()) {
+        setBoxes(boxes.filter((b) => b.by === "manual"));
+        setMissed([]);
+        setScanned("notext");
+        setStatus("");
+        return;
+      }
 
       // 2. Decide what's sensitive: regex + Nano on the OCR text (same as the text flow).
       setStatus("Finding sensitive data on device…");
@@ -190,6 +199,7 @@ export default function ScreenshotRedactor({ active = true }: { active?: boolean
       setMasked(Object.fromEntries(next.map((_, i) => [i, true])));
       setMissed(notFound);
       setSrc(ran);
+      setScanned("done");
       setStatus(`${found.length} region${found.length === 1 ? "" : "s"} found`);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -313,7 +323,22 @@ export default function ScreenshotRedactor({ active = true }: { active?: boolean
             {boxes.length > 0 && <Badge variant="secondary" className="tabular-nums">{maskedCount}/{boxes.length} hidden</Badge>}
           </header>
           <div className="p-4 flex-1 flex flex-col gap-3">
-            {boxes.length === 0 ? (
+            <NanoNotice src={src} />
+            {scanned === "notext" && boxes.length === 0 ? (
+              <div className="flex-1 grid place-items-center text-center py-8">
+                <p className="text-sm text-muted-foreground max-w-56">No readable text in this image. If something is sensitive, drag over it on the image to black it out.</p>
+              </div>
+            ) : scanned === "done" && boxes.length === 0 ? (
+              <div className="flex-1 grid place-items-center py-8">
+                <div className="flex gap-2 items-start rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm max-w-64">
+                  <CircleCheck className="size-4 text-emerald-300 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-emerald-200">No secrets found</p>
+                    <p className="text-xs text-muted-foreground">Check the image yourself, and drag over anything you&apos;d rather hide.</p>
+                  </div>
+                </div>
+              </div>
+            ) : boxes.length === 0 ? (
               <div className="flex-1 grid place-items-center text-center py-8">
                 <p className="text-sm text-muted-foreground max-w-56">
                   {img ? "Scan the screenshot to find emails, keys, tokens and names." : "Add a screenshot to get started."}
