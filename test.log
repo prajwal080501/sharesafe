@@ -1,0 +1,8 @@
+2026-11-28 09:12:03 ERROR [checkout-service] Payment failed for user rahul.sharma@example.com
+2026-11-28 09:12:03 DEBUG Connecting to db host 192.168.1.42:5432 as admin
+2026-11-28 09:12:04 DEBUG Using STRIPE key sk_live_FAKE9xQ2mN7pL4vR8tY1
+2026-11-28 09:12:04 DEBUG AWS creds AKIAFAKE1234567890AB
+2026-11-28 09:12:05 WARN  Retry webhook to https://api.example.com/hooks?token=abc123FAKE
+2026-11-28 09:12:05 INFO  Customer Priya Mehta called support from +91 98765 43210
+2026-11-28 09:12:06 ERROR password=Hunter2Fake! rejected for user priya_m
+2026-11-28 09:12:07 INFO  Session id 7f3a9c1e-FAKE-4b2d-9e8f-123456abcdef
